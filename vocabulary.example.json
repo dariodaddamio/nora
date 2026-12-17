@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "updated": "2026-12-12",
+  "facets": {
+    "domain": "Broad area; exactly one per note",
+    "topic": "What the note is mainly about; 1-4, each under one domain",
+    "tool": "Named software or product the note teaches or uses; 0-3",
+    "intent": "Why it was saved; one",
+    "medium": "Format, derived from the source, never from the model",
+    "source": "Where it came from, derived from the URL, never from the model"
+  },
+  "rules": {
+    "accept_confidence": 0.6,
+    "suggest_confidence": 0.35,
+    "required_facets": ["domain", "topic"],
+    "max_per_facet": { "domain": 1, "topic": 4, "tool": 3, "intent": 1 },
+    "term_min_notes": 3,
+    "entity_min_notes": 2,
+    "cluster_similarity": 0.55,
+    "merge_similarity": 0.92
+  },
+  "stop": [
+    "x", "status", "instagram", "reel", "video", "youtube", "twitter", "tiktok", "link",
+    "general", "misc", "other", "unknown", "uncertainty", "create", "tool"
+  ],
+  "terms": {
+    "domain": [
+      { "id": "design", "aliases": ["visual-design"] },
+      { "id": "ai", "aliases": ["artificial-intelligence", "generative-ai", "machine-learning"] },
+      { "id": "coding", "aliases": ["software-engineering", "software-development", "programming"] },
+      { "id": "marketing", "aliases": ["digital-marketing"] },
+      { "id": "business", "aliases": ["entrepreneurship"] },
+      { "id": "productivity" },
+      { "id": "education", "aliases": ["learning"] },
+      { "id": "health", "aliases": ["fitness", "wellness"] },
+      { "id": "mindset", "aliases": ["psychology"] },
+      { "id": "lifestyle" }
+    ],
+    "topic": [
+      { "id": "ui-design", "parent": "design", "aliases": ["ui", "user-interface", "interface-design"] },
+      { "id": "ux", "parent": "design", "aliases": ["user-experience", "ux-design", "usability"] },
+      { "id": "graphic-design", "parent": "design", "aliases": ["illustration", "digital-art"] },
+      { "id": "typography", "parent": "design", "aliases": ["fonts"] },
+      { "id": "branding", "parent": "design", "aliases": ["brand", "brand-identity", "logo"] },
+      { "id": "motion-design", "parent": "design", "aliases": ["animation", "motion"] },
+      { "id": "ai-agents", "parent": "ai", "aliases": ["ai-agent", "agents", "agentic-ai"] },
+      { "id": "prompt-engineering", "parent": "ai", "aliases": ["prompting", "prompts"] },
+      { "id": "llms", "parent": "ai", "aliases": ["llm", "large-language-model"] },
+      { "id": "ai-tools", "parent": "ai", "aliases": ["ai-tool"] },
+      { "id": "ai-automation", "parent": "ai", "aliases": ["automation", "workflow-automation"] },
+      { "id": "web-development", "parent": "coding", "aliases": ["frontend", "css", "javascript"] },
+      { "id": "software-architecture", "parent": "coding", "aliases": ["architecture", "system-design"] },
+      { "id": "testing", "parent": "coding", "aliases": ["unit-tests", "tdd"] },
+      { "id": "developer-tools", "parent": "coding", "aliases": ["cli", "developer-productivity"] },
+      { "id": "content-strategy", "parent": "marketing", "aliases": ["content-creation", "content-marketing"] },
+      { "id": "social-media", "parent": "marketing", "aliases": ["social-media-marketing", "audience-growth", "engagement"] },
+      { "id": "seo", "parent": "marketing", "aliases": ["search-engine-optimization"] },
+      { "id": "copywriting", "parent": "marketing", "aliases": ["copy"] },
+      { "id": "growth", "parent": "marketing", "aliases": ["growth-hacking", "user-acquisition", "conversion-optimization"] },
+      { "id": "startups", "parent": "business", "aliases": ["startup", "saas", "founders"] },
+      { "id": "sales", "parent": "business", "aliases": ["b2b-sales", "outreach"] },
+      { "id": "personal-finance", "parent": "business", "aliases": ["finance", "investing"] },
+      { "id": "career", "parent": "business", "aliases": ["jobs", "hiring"] },
+      { "id": "knowledge-management", "parent": "productivity", "aliases": ["note-taking", "second-brain", "pkm"] },
+      { "id": "time-management", "parent": "productivity", "aliases": ["planning", "focus"] },
+      { "id": "study-techniques", "parent": "education", "aliases": ["learning-techniques", "memorization"] },
+      { "id": "exercise", "parent": "health", "aliases": ["workout", "training"] },
+      { "id": "nutrition", "parent": "health", "aliases": ["diet", "food"] },
+      { "id": "habits", "parent": "mindset", "aliases": ["discipline", "routine"] },
+      { "id": "cooking", "parent": "lifestyle", "aliases": ["recipes", "recipe"] },
+      { "id": "travel", "parent": "lifestyle" }
+    ],
+    "tool": [
+      { "id": "figma" },
+      { "id": "photoshop", "aliases": ["adobe-photoshop"] },
+      { "id": "illustrator", "aliases": ["adobe-illustrator"] },
+      { "id": "notion" },
+      { "id": "obsidian" },
+      { "id": "chatgpt" },
+      { "id": "claude" },
+      { "id": "excel", "aliases": ["spreadsheets"] }
+    ],
+    "intent": [
+      { "id": "how-to", "hint": "step-by-step technique", "aliases": ["tutorial", "guide", "tips"] },
+      { "id": "reference", "hint": "tool, resource or list to come back to", "aliases": ["resource", "resources"] },
+      { "id": "insight", "hint": "idea, principle or opinion", "aliases": ["opinion", "principle"] },
+      { "id": "inspiration", "hint": "visual example or showcase", "aliases": ["showcase", "example"] },
+      { "id": "case-study", "hint": "story or data from a real project", "aliases": ["story"] }
+    ],
+    "medium": [
+      { "id": "reel" }, { "id": "video" }, { "id": "post" }, { "id": "article" }, { "id": "repo" },
+      { "id": "image" }, { "id": "audio" }, { "id": "text" }
+    ],
+    "source": [
+      { "id": "instagram" }, { "id": "x" }, { "id": "youtube" }, { "id": "tiktok" }, { "id": "github" },
+      { "id": "linkedin" }, { "id": "web" }
+    ]
+  }
+}

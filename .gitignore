@@ -1,0 +1,13 @@
+.env
+# Netscape cookies export (session secrets; never commit)
+cookies.txt
+.venv/
+__pycache__/
+*.pyc
+eta-history.json
+processed.json
+vocabulary.json
+temp/
+logs/
+vault/
+.obsidian/
