@@ -1,99 +1,80 @@
 # Architecture
 
-Back to main [README](../README.md) · [How it works (diagrams)](how-it-works.md)
+Back to main [README](../README.md) · [How it works](how-it-works.md)
 
-## Command layer (`bot.py`)
+NORA is four Python files and a tag list. [How it works](how-it-works.md) describes the steps of a save, and the tables below name the function behind each one, the lines it prints, and the state that saves share.
 
-- Registers Discord slash commands and lightweight orchestration.
-- `/save` processes one URL.
-- `/saveall` scans channel history, extracts Instagram URLs, skips duplicates and `processed.json` entries, runs the pipeline per new link.
-- Concurrency: one `/saveall` job per server at a time; `/save` is capped by `SAVE_MAX_CONCURRENT` (default 2); progress every `SAVEALL_PROGRESS_EVERY` items.
+## Files
 
-## Processing pipeline (`process_link.py`)
+| File | What it does |
+| --- | --- |
+| `bot.py` | Connects to Discord, registers `/save` and `/saveall`, and posts progress and errors |
+| `process_link.py` | Everything between a link and a note: download, frames, transcription, transcript check, calls to the model, and writing |
+| `nora_tags.py` | Loads the vocabulary, turns the model's proposals into tags, and has a small command line |
+| `nora_edition.py` | One switch, `REGISTER_SAVE_COMMANDS`, which decides whether `bot.py` registers the two commands |
+| `vocabulary.example.json` | The tag list that NORA uses until you make a `vocabulary.json` |
 
-For each new URL (typical `PIPELINE_MODE=graph`):
+`bot.py` runs in one `asyncio` loop. The work on a reel is ordinary blocking code, so the bot hands it to a thread with `asyncio.to_thread` and can answer other commands meanwhile.
 
-1. **Download** - `python -m yt_dlp` (portable across venv paths). A **metadata-only** JSON probe (`--dump-single-json --skip-download`) runs first with the **same `YTDLP_COOKIES_*` options** as the real download so duration, Discord ETA, and the `RUN start` log are correct for login-only Instagram reels.
-2. **Optional metadata** - caption/title when caption context is enabled (fed by the same probe when available).
-3. **Keyframes + OCR** (if `VISUAL_CONTEXT_ENABLED`) - `ffmpeg` sampling, **Tesseract** OCR on JPEGs; **only OCR text** (not raw images) is fed into later LLM prompts unless `VISION_CONTEXT_ENABLED` is on. Frames are spread across the clip (not only the first N). Rank frames, build visual context string and OCR–transcript alignment. Selected frames are still saved under `Assets/Instagram/...` for the note.
-4. **Audio extraction** - `ffmpeg` to mono 16 kHz WAV (overlaps keyframes/OCR when visual is on).
-5. **Transcription** - `faster-whisper` (local). End-of-run logs include `[PIPELINE] TIMING` stage seconds plus `[LLM] SUMMARY`.
-6. **Gates** - transcript quality; transcript–caption alignment; outcomes:
-   - Normal (transcript usable)
-   - Caption-primary (weak transcript, strong caption)
-   - Blocked → Discord message + optional **Try anyway** (`TRANSCRIPT_GATE_ALLOW_FORCE`)
-7. **Knowledge enrichment** - tag from the controlled vocabulary with confidence (same `classify` call), extract entities, generate markdown summary (**text-only** LLM calls: transcript, caption, and OCR-derived “visual context”); optional verification and contradiction rewrite.
-8. **Write** - one note per reel under `Instagram Notes/` in `OBSIDIAN_VAULT_PATH`, plus its selected frames under `Assets/Instagram/...`. No topic, entity or index pages.
+## From step to function
 
-If `PIPELINE_MODE=basic`, pipeline collapses to single-note summarization (`summary:basic` LLM stage).
+All of these are in `process_link.py`, and `process_instagram_link_detailed` calls them in this order. For `/save`, `bot.py` calls `estimate_processing_for_url` first. That runs `fetch_video_metadata`, so Instagram can be contacted before the vault and `processed.json` are checked.
 
-## Gate and decision matrix
+| Step | Function | Detail |
+| --- | --- | --- |
+| Check the vault | `resolve_output` | Raises `OutputConfigError` |
+| Read length and caption | `fetch_video_metadata` | `yt_dlp --dump-single-json --skip-download`. A successful result is kept for 90 seconds, so that the estimate and the run share one call. A failed one is not kept, so the run asks again, up to twice. |
+| Download | `download_instagram_video` | Runs `python -m yt_dlp` with the same Python as the bot |
+| Audio | `extract_audio` | Runs in a second thread next to the frames |
+| Frames and on-screen text | `extract_keyframes`, `analyze_frames_with_ocr`, `select_best_frames` | An error here empties the visual context, and the run goes on. `extract_keyframes` passes `-vsync`, which ffmpeg 9 no longer accepts. |
+| Pictures to a model, optional | `describe_frames_with_vision` | Runs in both modes. An error returns an empty text. |
+| Speech | `transcribe_audio` | `faster-whisper`, model `base`, on the processor with `int8`. It is loaded at the first use and then kept in memory. |
+| Transcript check | `decide_transcript_gate` | Returns `normal`, `caption_primary`, `forced` or `blocked`. `blocked` raises `LowTranscriptSignalError`, which `bot.py` turns into **Try anyway**. |
+| Calls to the model | `build_obsidian_payload` | The five calls, their retries, and the tags |
+| Writing | `persist_selected_frames`, `_write_graph_notes` | With `PIPELINE_MODE=basic`, `summarize_transcript` and `emit_note` replace this step and the one before |
+| Cleaning up | `cleanup_temp_paths` | Always runs, also after an error |
 
-1. **Transcript usefulness** - word count, unique words, alpha ratio, repetition/noise heuristics.
-2. **Transcript–caption alignment** - keyword overlap vs caption/title.
-3. **Decision** - normal, caption-primary, or gate + Try anyway.
+## Calls to the model
 
-## AI routing
+Every call goes through `_llm_chat_completion`. With a key it posts to OpenRouter and waits up to 120 seconds; without one it posts to Ollama on `localhost:11434` and waits up to 600 seconds. It does not retry by itself.
 
-- **OpenRouter** when `OPENROUTER_API_KEY` is set.
-- **Ollama** when the key is absent: requests go to `http://localhost:11434/api/generate` (host is **not** configurable via `.env` today).
-- Prompts are size-bounded; malformed JSON may trigger a **repair** LLM pass, then safe fallbacks.
+| Stage in the log | When |
+| --- | --- |
+| `classify`, `entities`, `summary` | Every save in `graph` mode |
+| `verify` | When `CONSISTENCY_CHECK_ENABLED` is on, or the on-screen text and the speech differ a lot, and the summary has bullets that start with `-` under `## Key Ideas` |
+| `title` | When `TITLE_STYLE` is `clean` |
+| `vision` | When `VISION_CONTEXT_ENABLED` is on and there is a key. It runs before the transcription. |
+| `rewrite:contradictions`, then `verify` again | When rewriting is on and a claim is contradicted |
+| `classify:fallback`, `entities:fallback` | The first call failed or did not return JSON |
+| `repair:classification`, `repair:entities` | After each of those fallbacks |
+| `repair:verification` | `verify` did not return JSON |
+| `summary:basic` | When `PIPELINE_MODE` is not `graph`, in place of all the others except `vision` |
 
-## LLM stages and logging
+`nora_tags.assign_tags` has the last word on tags. It drops each proposal that is not in the vocabulary or is below `accept_confidence`, adds the domain of the most certain topic if the model gave none, and sets the medium and the source without asking the model, if the vocabulary has them.
 
-Each completion logs:
+## The log
 
-- `[LLM] START stage=<name> provider=<openrouter|ollama> model=<id>`
-- `[LLM] DONE stage=<name> ... (<seconds>s)`
-- `[LLM] FAIL stage=<name> ...`
-- End of run: `[LLM] SUMMARY calls=<n> elapsed=<seconds>s stages=...`
+A save prints lines like these, here from a test run with a local stand-in for the model:
 
-**Graph mode - typical stages**
+```text
+[PIPELINE] ⏱️ RUN start video_duration=24.0s eta=36.0s
+[PIPELINE] ▶️ START extract audio
+[PIPELINE] ✅ DONE extract audio (0.07s)
+[LLM] 🧠 START stage=classify provider=ollama model=llama3.1:latest
+[PIPELINE] ✅ RUN done total=2.34s status=success
+[LLM] SUMMARY calls=5 elapsed=0.01s stages=classify:1, entities:1, summary:1, title:1, verify:1
+```
 
-| Stage | When |
-|-------|------|
-| `classify` | Vocabulary tags with confidence |
-| `entities` | Entity extraction |
-| `summary` | Markdown summary |
-| `title` | Note title via LLM (**only** when `TITLE_STYLE=clean`; otherwise titles are heuristic / summary heading / category without this stage) |
-| `verify` | If `CONSISTENCY_CHECK_ENABLED` |
-| `rewrite:contradictions` | If rewrite enabled and contradictions found |
-| `repair:classification`, `repair:entities`, `repair:verification` | Malformed model output |
-| `classify:fallback`, `entities:fallback` | Primary JSON path threw |
+After `SUMMARY` comes a line with `TIMING`, which lists the seconds for each step. When two saves overlap, these two lines mix their numbers, because the counters are shared.
 
-**Basic mode:** `summary:basic`.
+## State
 
-Call counts vary: gates short-circuit failed runs; verification/rewrite/repair are conditional.
+| State | Where | Shared by |
+| --- | --- | --- |
+| Saved links | `processed.json` in the folder where the bot was started | All saves. It is read when a run starts and written whole at its end, without a lock. |
+| Durations | The file in `ETA_HISTORY_PATH` | All saves, with a lock |
+| Working files | `temp/<date>-<time>/`, to the second | One save, or two that start in the same second |
+| Places for running saves | `_save_semaphore`, with `SAVE_MAX_CONCURRENT` places | `/save`, **Try anyway**, and each link of `/saveall` |
+| A running `/saveall` | One lock for each Discord server | `/saveall` in that server |
 
-## Validation, normalization, and repair
-
-- Tags resolved against the vocabulary (`nora_tags.assign_tags`); unknown words are kept as `unmatched`, never as tags.
-- No confident domain or topic: the note is flagged `tag_review` instead of tagged `general`.
-- Entities below `GRAPH_MIN_ENTITY_CONFIDENCE` dropped.
-- Malformed classification/entities: repair pass, then safe defaults.
-- Malformed verification: repair, then conservative counts.
-
-## Idempotency
-
-- `processed.json` maps `url -> note_path`.
-- Skip if URL known and note file exists.
-- Stale paths (e.g. after moving vault) may be repaired to `Instagram Notes/<same filename>` before reprocessing.
-
-## Temp cleanup
-
-- Per job: `temp/<job_id>/`.
-- On success with default flags: job dir removed; empty `temp/` root removed.
-- On failure with `KEEP_TEMP_ON_FAILURE=true`: artifacts kept for debugging.
-
-## Consistency verification
-
-When `CONSISTENCY_CHECK_ENABLED=true` (default), or when OCR and transcript both exist and alignment is below `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE`:
-
-- OCR/transcript alignment informs prompts; key claims from the summary are checked (`supported` / `uncertain` / `contradicted`).
-- Metrics land in frontmatter and in `## Verification`.
-
-If `REWRITE_CONTRADICTED_CLAIMS=true` and contradictions exist, the summary is rewritten and verification runs again.
-
-## Transcript gate and Try anyway
-
-Low-signal transcripts or caption mismatch (when enabled) can block processing. Discord can show **Try anyway** when `TRANSCRIPT_GATE_ALLOW_FORCE=true`, rerunning with `force_process`. Forced notes carry quality/caption flags and warning sections in the vault.
+Because of the first and the third row, two saves at once can lose an entry in `processed.json` or mix their working files. `SAVE_MAX_CONCURRENT=1` avoids both.

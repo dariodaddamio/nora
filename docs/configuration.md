@@ -2,214 +2,151 @@
 
 Back to main [README](../README.md)
 
-Full template: [`.env.example`](../.env.example). Below is a grouped reference; uncomment or add variables as needed.
+You need only [three settings](#required) to start. The others change how strict NORA is, how much of a reel it reads, and how it names notes.
 
-**Where “allowed values” come from:** Enum-style strings are interpreted in [`process_link.py`](../process_link.py) (`_cfg()` and related helpers); there is no separate config schema file. If you set an unknown value, behavior falls through to the default branch (e.g. only `graph` enables graph mode; only `scene` switches scene-based keyframes; only `slug` switches slug filenames). **`TITLE_STYLE`** is validated: unknown values log a config warning and map to **`heuristic`**. **Booleans** accept `true` / `false` / `1` / `yes` / `y` (case-insensitive).
+Settings live in `.env` in the `nora` folder. NORA reads the file when it starts, so restart `bot.py` after a change. The one exception is the tag list, `vocabulary.json`, which is read again for each save.
 
-## Discrete string options
+For settings that are on or off, write `true`, `yes`, `y` or `1` for on. Any other value, including `on`, counts as off. A word where a number belongs causes an error: at startup for the settings under [Discord updates](#discord-updates), [`/saveall`](#saveall) and [`/save`](#the-save-command), and at the next save for the rest.
 
-| Variable | Set to | Effect |
-|----------|--------|--------|
-| `PIPELINE_MODE` | `graph` (default) | Full pipeline: vocabulary tags, entities, summary, verification. |
-| `PIPELINE_MODE` | `basic` (or any value other than `graph`) | Single summary note per reel; only medium/source tags, flagged for tag review. |
-| `TITLE_STYLE` | `clean` (default) | LLM-generated title (extra LLM call; falls back to heuristics if the model returns junk). |
-| `TITLE_STYLE` | `heuristic` | No title LLM: title from first subtopic, else top transcript keywords, else category (same seeding as the old non-`clean` behavior). |
-| `TITLE_STYLE` | `summary_heading` | Use the first markdown `# heading` from the generated summary; if missing or generic, same as `heuristic`. Alias: `summary`. |
-| `TITLE_STYLE` | `category` | Title seed from the **domain tag** (passed through `_clean_title_text`). If category is empty, falls back like `heuristic`. |
-| `TITLE_STYLE` | Aliases | `fallback`, `keywords`, or `messy` → `heuristic` (no extra LLM). |
-| `TITLE_STYLE` | Anything else | **Warning** printed; treated as **`heuristic`**. |
-| `NOTE_FILENAME_STYLE` | `human` (default) | Filename from title: strip unsafe characters, keep readable spaces. |
-| `NOTE_FILENAME_STYLE` | `slug` | Filename from slugified title (URL-safe, consistent). |
-| `FRAME_SAMPLING_MODE` | `interval` (default) | Sample frames every `FRAME_INTERVAL_SECONDS` seconds (up to `MAX_KEYFRAMES_ANALYZED`). |
-| `FRAME_SAMPLING_MODE` | `scene` | Use ffmpeg scene-change detection instead of fixed intervals (still capped by `MAX_KEYFRAMES_ANALYZED`). |
+## Required
 
-`OPENROUTER_MODEL` and `OLLAMA_MODEL` are **not** fixed enums: use whatever model id your provider exposes (e.g. `openrouter/free`, or a paid route on OpenRouter; Ollama tags like `llama3.1` are normalized to `llama3.1:latest` when needed).
+| Setting | What it is | If it is missing |
+| --- | --- | --- |
+| `DISCORD_TOKEN` | The token of your Discord bot | `bot.py` stops with `KeyError: 'DISCORD_TOKEN'`. |
+| `OBSIDIAN_VAULT_PATH` | The full path of an existing vault folder, outside the `nora` folder | Each save stops with a message that names the problem. |
+| `OPENROUTER_API_KEY` | Your OpenRouter key | NORA uses Ollama. |
 
-## Turning knobs (higher vs lower)
+## Model
 
-**Graph and tags**
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `OPENROUTER_MODEL` | `openrouter/free` | The model to use when `OPENROUTER_API_KEY` is set: any model id from OpenRouter |
+| `OLLAMA_MODEL` | `llama3.1` | The model to use without a key. NORA adds `:latest` if you give no version. |
+| `PIPELINE_MODE` | `graph` | `graph` writes the full note. Any other value, such as `basic`, makes one call to the model for the text and writes a note without fields, tags or frames. `VISION_CONTEXT_ENABLED` adds its call in this mode too. |
 
-- **`GRAPH_MIN_ENTITY_CONFIDENCE`** - **Lower** → keep more entities (richer graph, more noise). **Higher** → fewer entities (stricter, sparser notes).
-- **`MAX_TOPICS_PER_VIDEO`** - **Higher** → more `subtopics` kept in each note's frontmatter (default 6). **Lower** → fewer. It does not change tags, which come only from the vocabulary.
-- **`accept_confidence`** (in the vocabulary file's `rules`) - **Higher** → fewer tags applied, more notes flagged for tag review. **Lower** → more tags applied on weaker evidence.
+NORA reaches Ollama at `http://localhost:11434`. This address is fixed in the code.
 
-**Visual (OCR)**
+## Tags and entities
 
-- **`MAX_KEYFRAMES_ANALYZED`** / **`MAX_IMAGES_PER_NOTE`** - **Higher** → more frames sampled and more OCR text in prompts (still **text-only** for the LLM), and/or more images embedded in the note (slower runs, more work). **Lower** → faster runs, thinner on-screen hints in prompts.
-- **`FRAME_INTERVAL_SECONDS`** (when mode is `interval`) - **Higher** → samples further apart (fewer candidate frames before the cap). **Lower** → denser sampling.
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `VOCABULARY_PATH` | Empty | A different tag list. When empty, NORA uses `vocabulary.json` if it exists, and otherwise `vocabulary.example.json`. A wrong path stops each save after the transcription. |
+| `GRAPH_MIN_ENTITY_CONFIDENCE` | `0.55` | The least confidence an entity needs to be listed. Lower it for more entities and more noise. |
+| `MAX_TOPICS_PER_VIDEO` | `6` | How many `subtopics` a note keeps. It does not change the tags. |
+| `accept_confidence`, in the vocabulary file under `rules` | `0.6` | The least confidence a tag needs. Raise it for fewer tags and more notes marked for review. |
 
-**Summary alignment**
+[Vault output](vault-output.md#tags) explains the tag list itself.
 
-- **`MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE`** - The summary prompt adds extra “alignment is weak, hedge uncertainty” guidance when the parsed alignment score is **below** this threshold. **Raise** it → that stricter guidance appears **more often**. **Lower** it → only the worst alignments trigger it.
+## Text on screen
 
-**Transcript and caption gates**
+NORA reads the text in the frames with Tesseract, by optical character recognition (OCR).
 
-- **`TRANSCRIPT_MIN_WORDS`**, **`TRANSCRIPT_MIN_UNIQUE_WORDS`**, **`TRANSCRIPT_MIN_ALPHA_RATIO`** - **Raise** → more reels fail the transcript gate (more “blocked” / Try anyway). **Lower** → easier to pass.
-- **`TRANSCRIPT_CAPTION_MIN_OVERLAP`** - **Raise** → transcript and caption must overlap more to avoid mismatch treatment. **Lower** → more lenient.
-- **`CAPTION_MIN_WORDS`** - **Raise** → caption must be longer before it counts as a “strong” caption for gating. **Lower** → shorter captions can qualify.
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `VISUAL_CONTEXT_ENABLED` | `true` | Takes frames and reads their text. When off, notes have no frames, and the model gets no on-screen text. |
+| `MAX_KEYFRAMES_ANALYZED` | `12` | How many frames NORA reads. The model gets the text of the first 12 only, so with a higher number it does not learn what the end of the reel shows. A higher number only gives NORA more frames to choose the pictures in the note from. |
+| `MAX_IMAGES_PER_NOTE` | `3` | How many frames go into the note, from 1 to 3 |
+| `FRAME_SAMPLING_MODE` | `interval` | `interval` spreads the frames over the reel. `scene` takes the frames after the first visible cuts, which suits a reel with a few clear cuts, and uses `interval` if it finds none. |
+| `FRAME_INTERVAL_SECONDS` | `2` | The longest gap between frames that NORA considers in `interval` mode. It then keeps an even selection of `MAX_KEYFRAMES_ANALYZED` frames, so changing the interval has little effect. |
+| `OCR_TESSERACT_CMD` | `tesseract` | The Tesseract command, or its full path |
+| `VISION_CONTEXT_ENABLED` | `false` | Also sends the chosen frames to a model that can see them. It works only with OpenRouter and adds one call, even if the save then stops at the transcript check. |
+| `OPENROUTER_VISION_MODEL` | Empty | The model for those frames. When empty, NORA uses `OPENROUTER_MODEL`. |
+| `FFMPEG_PATH` and `FFPROBE_PATH` | `ffmpeg` and `ffprobe` | Full paths, for when the terminal that runs NORA cannot find them, or finds ffmpeg 9 |
 
-**ETA (Discord progress messages)**
+## Transcript check
 
-- **`ETA_QUANTILE`** (e.g. `0.75`) - **Higher** (toward `0.99`) → estimates lean on slower historical runs (usually safer, longer quoted ETAs). **Lower** (toward `0.5`) → more optimistic.
-- **`ETA_BASE_SECONDS`**, **`ETA_PER_VIDEO_SECOND`**, **`ETA_LLM_OVERHEAD_SECONDS`** - **Raise** → baseline estimates increase. **Lower** → shorter ETAs (may under-shoot).
+NORA checks the transcript before it writes a note. [How it works](how-it-works.md#6-check-the-transcript) explains the reasons.
 
-**`/saveall` limits**
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `TRANSCRIPT_GATE_ENABLED` | `true` | Turns the whole check on or off, including the comparison with the caption |
+| `TRANSCRIPT_MIN_WORDS` | `20` | The fewest words a transcript may have |
+| `TRANSCRIPT_MIN_UNIQUE_WORDS` | `12` | The fewest different words |
+| `TRANSCRIPT_MIN_ALPHA_RATIO` | `0.55` | The least share of its characters that are letters |
+| `CAPTION_CONTEXT_ENABLED` | `true` | Uses the caption. When off, NORA neither compares it nor sends it to the model. |
+| `CAPTION_MISMATCH_GATE_ENABLED` | `true` | Stops when the speech and the caption share too few words |
+| `TRANSCRIPT_CAPTION_MIN_OVERLAP` | `0.08` | The least share of the caption's keywords that has to appear in the transcript. Lower it if NORA often stops on reels with long captions. |
+| `CAPTION_PRIMARY_WHEN_TRANSCRIPT_WEAK` | `true` | Lets a good caption stand in for a weak transcript |
+| `CAPTION_MIN_WORDS` | `6` | How many words a caption needs for that |
+| `TRANSCRIPT_GATE_ALLOW_FORCE` | `true` | Lets **Try anyway** skip the check. When off, the button still appears but fails. |
 
-- **`SAVEALL_DEFAULT_MAX_MESSAGES`**, **`SAVEALL_HARD_MAX_MESSAGES`** - **Higher** → scan deeper channel history (slower, more API work). **Lower** → shallower scan.
-- **`SAVEALL_DEFAULT_MAX_NEW_LINKS`**, **`SAVEALL_HARD_MAX_NEW_LINKS`** - **Higher** → more new reels processed per `/saveall`. **Lower** → smaller batches.
-- **`SAVEALL_PROGRESS_EVERY`** - **Higher** → fewer progress message edits during `/saveall`. **Lower** → more frequent edits.
-- **`SAVEALL_EDIT_ORIGINAL_PROGRESS`** - `true` (default) updates the original deferred `/saveall` response in place, avoiding follow-up budget issues; set `false` to use follow-up sends.
-- **`SAVEALL_FALLBACK_CHANNEL_MESSAGE`** - `true` allows one non-ephemeral channel fallback message when interaction delivery fails; default `false` avoids surprise channel noise.
+## Checking the summary
 
-**Discord ETA spam**
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `CONSISTENCY_CHECK_ENABLED` | `true` | Has the model compare the key ideas with the transcript, in one extra call. When off, NORA still does it for reels whose words on screen and speech differ a lot. |
+| `REWRITE_CONTRADICTED_CLAIMS` | `false` | Rewrites a summary that has contradicted claims and checks it again, in two more calls |
+| `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE` | `0.25` | Below this `alignment_score`, the model is told to mark uncertainty. Raise it for more careful notes. |
 
-- **`DISCORD_ETA_UPDATE_INTERVAL_SECONDS`** - **Higher** → less frequent ETA edits on `/save`. **Lower** → updates more often.
+## Titles and file names
 
-## Core
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `TITLE_STYLE` | `clean` | Where the title comes from, see below |
+| `NOTE_FILENAME_STYLE` | `human` | `human` keeps spaces and capitals. `slug` gives `sourdough-starter-feeding-schedule.md`. |
+| `ALLOW_FILENAME_DATE_PREFIX` | `false` | Puts the date first: `2026-12-22 - Sourdough Starter Feeding Schedule.md` |
 
-| Variable | Purpose |
-|----------|---------|
-| `DISCORD_TOKEN` | Discord bot token |
-| `OBSIDIAN_VAULT_PATH` | Absolute path to an existing Obsidian **vault root** (not `.obsidian`), outside the NORA folder. Unset, missing, or inside the repo stops the save with a message. |
-| `OPENROUTER_API_KEY` | OpenRouter bearer token (empty = use Ollama for LLM) |
-| `OPENROUTER_MODEL` | OpenRouter model id (e.g. `openrouter/free` or a paid model) |
-| `OLLAMA_MODEL` | Ollama model when OpenRouter key is absent (e.g. `llama3.1` → normalized to `llama3.1:latest`) |
+| `TITLE_STYLE` | The title is |
+| --- | --- |
+| `clean` | Written by the model, in one extra call |
+| `heuristic` | The first specific subtopic, or else the most frequent words of the transcript. `fallback`, `keywords` and `messy` mean the same. |
+| `summary_heading` | The heading of the summary, or the `heuristic` title if that is generic. `summary` means the same. |
+| `category` | The domain of the note |
 
-## Pipeline mode
+NORA prints a warning in the terminal for any other value and uses `heuristic`.
 
-| Variable | Purpose |
-|----------|---------|
-| `PIPELINE_MODE` | See [Discrete string options](#discrete-string-options): `graph` vs everything else (`basic` recommended). |
+## Instagram login
 
-## Graph and tags
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `YTDLP_COOKIES_FROM_BROWSER` | Empty | Takes your Instagram login from a browser on this computer, such as `firefox` |
+| `YTDLP_COOKIES_FILE` | Empty | Takes it from an exported cookies file in Netscape format |
 
-| Variable | Purpose |
-|----------|---------|
-| `GRAPH_MIN_ENTITY_CONFIDENCE` | Drop entities below this confidence ([tuning](#turning-knobs-higher-vs-lower)). |
-| `MAX_TOPICS_PER_VIDEO` | Cap on subtopics per video ([tuning](#turning-knobs-higher-vs-lower)). |
-| `VOCABULARY_PATH` | Tag vocabulary file. Default: `vocabulary.json` if it exists, else the shipped [`vocabulary.example.json`](../vocabulary.example.json). A set path that does not exist stops the run. |
+Set one of them when Instagram refuses a download. Whoever has a cookies file can use your Instagram account, so treat it like a password. Git ignores a file named `cookies.txt` in the `nora` folder.
 
-Tags come only from the vocabulary (see [vault-output.md](vault-output.md#tags)). NORA never adds a term on its own; new terms are proposals you approve by editing the file and bumping `version`.
+## The `/save` command
 
-## Visual (keyframes and OCR)
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `SAVE_MAX_CONCURRENT` | `2` | How many reels are processed at the same time, including those of `/saveall`. With `1`, two saves can never [overwrite each other's entry](troubleshooting.md#a-reel-was-saved-twice) in `processed.json`. |
 
-**Note:** “Visual” here means **ffmpeg keyframes + Tesseract OCR** (a free-first path). Frames are spread across the clip up to `MAX_KEYFRAMES_ANALYZED`. The LLM receives OCR-derived text unless `VISION_CONTEXT_ENABLED` is on. Tuning and vision are covered in [stack-and-costs.md](stack-and-costs.md#keyframes-and-ocr-limits-and-improvements).
+## `/saveall`
 
-| Variable | Purpose |
-|----------|---------|
-| `VISUAL_CONTEXT_ENABLED` | Enable keyframes + OCR context for LLM |
-| `MAX_KEYFRAMES_ANALYZED` | Frames to analyze ([tuning](#turning-knobs-higher-vs-lower)). |
-| `MAX_IMAGES_PER_NOTE` | Persist/embed 1–3 images (clamped 1–3 in code; [tuning](#turning-knobs-higher-vs-lower)). |
-| `FRAME_SAMPLING_MODE` | [Discrete string options](#discrete-string-options): `interval` vs `scene`. |
-| `FRAME_INTERVAL_SECONDS` | Seconds between samples when mode is `interval` ([tuning](#turning-knobs-higher-vs-lower)). |
-| `OCR_TESSERACT_CMD` | Tesseract executable (default `tesseract`) |
-| `VISION_CONTEXT_ENABLED` | Optional OpenRouter vision stage on selected frames (default `false`). Off path stays OCR-text-only. |
-| `OPENROUTER_VISION_MODEL` | Vision model id when `VISION_CONTEXT_ENABLED=true` (defaults to `OPENROUTER_MODEL`) |
-| `FFMPEG_PATH` | Full path to `ffmpeg` / `ffmpeg.exe` when the shell running `bot.py` does not inherit a working PATH (common in integrated editor terminals on Windows). Default: `ffmpeg`. |
-| `FFPROBE_PATH` | Full path to `ffprobe` / `ffprobe.exe` (same `bin` folder as FFmpeg). Default: `ffprobe`. |
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `SAVEALL_DEFAULT_MAX_MESSAGES` | `500` | Messages to read when you give no `max_messages` |
+| `SAVEALL_HARD_MAX_MESSAGES` | `5000` | The highest `max_messages` that is accepted. A higher request is lowered to it. |
+| `SAVEALL_DEFAULT_MAX_NEW_LINKS` | `50` | New notes to write when you give no `max_new_links` |
+| `SAVEALL_HARD_MAX_NEW_LINKS` | `200` | The highest `max_new_links` that is accepted |
+| `SAVEALL_PROGRESS_EVERY` | `10` | How many saved notes pass between two updates in Discord |
+| `SAVEALL_EDIT_ORIGINAL_PROGRESS` | `true` | Updates one reply in place. When off, each update is a new message. |
+| `SAVEALL_FALLBACK_CHANNEL_MESSAGE` | `false` | Tries to post the final count as a normal message if Discord no longer accepts the reply. The bot needs permission to write in the channel. |
 
-## Consistency and titles
+## Discord updates
 
-| Variable | Purpose |
-|----------|---------|
-| `CONSISTENCY_CHECK_ENABLED` | Post-summary claim verification (default `true`). Weak OCR/transcript pairs still verify even when this is false. |
-| `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE` | When alignment score is **below** this, summary prompt adds cautious hedging ([tuning](#turning-knobs-higher-vs-lower)). |
-| `REWRITE_CONTRADICTED_CLAIMS` | Rewrite summary when contradictions found |
-| `TITLE_STYLE` | [Discrete string options](#discrete-string-options): `clean`, `heuristic`, `summary_heading`, `category`. |
-| `ALLOW_FILENAME_DATE_PREFIX` | Prefix `YYYY-MM-DD - ` on note filenames |
-| `NOTE_FILENAME_STYLE` | [Discrete string options](#discrete-string-options): `human` vs `slug`. |
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `DISCORD_ETA_UPDATE_INTERVAL_SECONDS` | `10` | Seconds between two updates of the `/save` message, at least 3 |
 
-## Transcript and caption gates
+## Time estimates
 
-| Variable | Purpose |
-|----------|---------|
-| `TRANSCRIPT_GATE_ENABLED` | Block low-signal transcripts |
-| `TRANSCRIPT_MIN_WORDS` | Minimum word count ([tuning](#turning-knobs-higher-vs-lower)) |
-| `TRANSCRIPT_MIN_UNIQUE_WORDS` | Minimum unique words ([tuning](#turning-knobs-higher-vs-lower)) |
-| `TRANSCRIPT_MIN_ALPHA_RATIO` | Alphabetic ratio heuristic ([tuning](#turning-knobs-higher-vs-lower)) |
-| `TRANSCRIPT_GATE_ALLOW_FORCE` | Allow Discord “Try anyway” override |
-| `CAPTION_CONTEXT_ENABLED` | Fetch/use caption metadata |
-| `CAPTION_MISMATCH_GATE_ENABLED` | Gate on transcript vs caption mismatch |
-| `CAPTION_MIN_WORDS` | Treat caption as “strong” if at least this many words ([tuning](#turning-knobs-higher-vs-lower)) |
-| `TRANSCRIPT_CAPTION_MIN_OVERLAP` | Minimum keyword overlap ratio ([tuning](#turning-knobs-higher-vs-lower)) |
-| `CAPTION_PRIMARY_WHEN_TRANSCRIPT_WEAK` | Prefer caption when transcript is weak |
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ETA_BASE_SECONDS` | `8.0` | Fixed part of the first estimates |
+| `ETA_PER_VIDEO_SECOND` | `0.75` | Seconds added for each second of video |
+| `ETA_LLM_OVERHEAD_SECONDS` | `10.0` | Seconds added for the model |
+| `ETA_HISTORY_PATH` | `eta-history.json` | Where NORA records how long steps took, for later estimates. [`eta-history.example.json`](../eta-history.example.json) shows how an empty one looks. You can delete the file to start again. |
+| `ETA_MIN_SAMPLES` | `3` | Records a step needs before they replace the fixed estimate |
+| `ETA_HISTORY_WINDOW` | `200` | Records kept for each step, at least 20 |
+| `ETA_QUANTILE` | `0.75` | How careful the estimate is, from 0.5, the middle of the earlier times, to 0.99, close to the slowest |
 
-## Instagram download
+## Working files and logs
 
-| Variable | Purpose |
-|----------|---------|
-| `YTDLP_COOKIES_FROM_BROWSER` | e.g. `chrome` |
-| `YTDLP_COOKIES_FILE` | Path to cookies file |
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `KEEP_TEMP` | `false` | Keeps the video, audio and frames under `temp/` after every save |
+| `KEEP_TEMP_ON_FAILURE` | `true` | Keeps them after a save that failed or was stopped by the transcript check |
+| `SUBPROCESS_VERBOSE_LOGS` | `false` | Shows the full output of `yt-dlp` and `ffmpeg` in the terminal. NORA then cannot read their errors, so its messages in Discord are less specific. |
+| `EMOJI_LOGS_ENABLED` | `true` | Emoji in the terminal log |
 
-These apply to **both** the real download and the **pre-download** `yt-dlp` JSON probe (duration, caption), so ETAs and logs stay consistent when Instagram requires a session. Probe results are reused for about 90 seconds so `/save` does not run yt-dlp JSON twice.
-
-## Temp and logging
-
-| Variable | Purpose |
-|----------|---------|
-| `KEEP_TEMP` | Keep temp dirs on success |
-| `KEEP_TEMP_ON_FAILURE` | Keep temp on failure (debug) |
-| `SUBPROCESS_VERBOSE_LOGS` | Stream raw subprocess output |
-| `EMOJI_LOGS_ENABLED` | Emoji markers in terminal progress logs |
-
-## ETA and Discord updates
-
-| Variable | Purpose |
-|----------|---------|
-| `DISCORD_ETA_UPDATE_INTERVAL_SECONDS` | How often `/save` updates ETA in Discord ([tuning](#turning-knobs-higher-vs-lower)) |
-| `ETA_BASE_SECONDS` | Fixed overhead in estimates ([tuning](#turning-knobs-higher-vs-lower)) |
-| `ETA_PER_VIDEO_SECOND` | Per-second-of-video multiplier ([tuning](#turning-knobs-higher-vs-lower)) |
-| `ETA_LLM_OVERHEAD_SECONDS` | Extra budget for LLM stages ([tuning](#turning-knobs-higher-vs-lower)) |
-| `ETA_HISTORY_PATH` | JSON file NORA **creates and updates** on disk: it appends **per-stage durations** (seconds) after LLM calls, keyed by provider/model (e.g. `llm/openrouter:openrouter/free`) and stage name (`llm_entities`, …). Used to refine Discord ETAs once `ETA_MIN_SAMPLES` samples exist. Values of **`0.0`** mean that run recorded no measurable wall time (very fast response, test/mocked run, or timer granularity). Safe to delete the real file to reset. **Do not commit** the live file; see [`.gitignore`](../.gitignore). Empty shape reference: [`eta-history.example.json`](../eta-history.example.json). |
-| `ETA_HISTORY_WINDOW` | Max samples per stage |
-| `ETA_MIN_SAMPLES` | Samples before history overrides defaults |
-| `ETA_QUANTILE` | Quantile over past stage durations for conservative ETAs ([tuning](#turning-knobs-higher-vs-lower)) |
-
-## `/saveall` limits
-
-| Variable | Purpose |
-|----------|---------|
-| `SAVEALL_DEFAULT_MAX_MESSAGES` | Default scan depth ([tuning](#turning-knobs-higher-vs-lower)) |
-| `SAVEALL_DEFAULT_MAX_NEW_LINKS` | Default cap on new links ([tuning](#turning-knobs-higher-vs-lower)) |
-| `SAVEALL_HARD_MAX_MESSAGES` | Hard ceiling ([tuning](#turning-knobs-higher-vs-lower)) |
-| `SAVEALL_HARD_MAX_NEW_LINKS` | Hard cap on new links ([tuning](#turning-knobs-higher-vs-lower)) |
-| `SAVEALL_PROGRESS_EVERY` | Progress update interval ([tuning](#turning-knobs-higher-vs-lower)) |
-| `SAVEALL_EDIT_ORIGINAL_PROGRESS` | Use `interaction.edit_original_response(...)` for `/saveall` progress + final summary (default `true`) |
-| `SAVEALL_FALLBACK_CHANNEL_MESSAGE` | If interaction delivery fails, optionally post final summary directly to channel (default `false`) |
-| `SAVE_MAX_CONCURRENT` | Max overlapping `/save` jobs (default `2`). `/saveall` links use the same slots. |
-
-## Recommended `.env` block (graph mode)
-
-Use as a starting point; merge with [.env.example](../.env.example):
-
-```env
-PIPELINE_MODE=graph
-GRAPH_MIN_ENTITY_CONFIDENCE=0.55
-MAX_TOPICS_PER_VIDEO=6
-# VOCABULARY_PATH=vocabulary.json
-VISUAL_CONTEXT_ENABLED=true
-MAX_KEYFRAMES_ANALYZED=12
-MAX_IMAGES_PER_NOTE=3
-FRAME_SAMPLING_MODE=interval
-FRAME_INTERVAL_SECONDS=2
-OCR_TESSERACT_CMD=tesseract
-CONSISTENCY_CHECK_ENABLED=true
-MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE=0.25
-REWRITE_CONTRADICTED_CLAIMS=false
-TITLE_STYLE=clean
-ALLOW_FILENAME_DATE_PREFIX=false
-NOTE_FILENAME_STYLE=human
-SUBPROCESS_VERBOSE_LOGS=false
-TRANSCRIPT_GATE_ENABLED=true
-TRANSCRIPT_MIN_WORDS=20
-TRANSCRIPT_MIN_UNIQUE_WORDS=12
-TRANSCRIPT_MIN_ALPHA_RATIO=0.55
-TRANSCRIPT_GATE_ALLOW_FORCE=true
-CAPTION_CONTEXT_ENABLED=true
-CAPTION_MISMATCH_GATE_ENABLED=true
-CAPTION_MIN_WORDS=6
-TRANSCRIPT_CAPTION_MIN_OVERLAP=0.08
-CAPTION_PRIMARY_WHEN_TRANSCRIPT_WEAK=true
-```
-
-Adaptive ETA and emoji logging defaults are already in `.env.example` under **Recommended defaults**.
+The template with all of these is [`.env.example`](../.env.example).

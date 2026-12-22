@@ -2,33 +2,80 @@
 
 Back to main [README](../README.md) · [All docs](README.md)
 
-NORA keeps heavy lifting local where possible (download, ffmpeg, Whisper, optional Tesseract) and uses an LLM via **OpenRouter** or **Ollama**. Env knobs are documented in [configuration.md](configuration.md) and [`.env.example`](../.env.example).
+NORA itself is free, and most of its work happens on your computer: `yt-dlp` downloads the reel, ffmpeg takes out the sound and the frames, Tesseract reads the text on screen, and Whisper transcribes the speech. Only the language model can cost money, and it is also the part that can send the text of a reel to another company.
 
-| Tier | What runs where | When to use |
-|------|-----------------|-------------|
-| **Default (low recurring cost)** | Local: `ffmpeg`, `faster-whisper`, optional `tesseract`. LLM: **OpenRouter** (pick a model; free tiers vary by provider). | Day-to-day; good balance of quality and cost. |
-| **Stronger summaries** | Same local stack; set `OPENROUTER_MODEL` to a **paid / stronger** model on OpenRouter. | When free models are too vague or inconsistent. |
-| **Local / privacy LLM** | Omit `OPENROUTER_API_KEY`; use **Ollama** (`OLLAMA_MODEL`). | Keep prompts and completions on your machine. |
-| **More cloud (extension point)** | Today, speech-to-text is **local Whisper**. A fully hosted pipeline would swap `transcribe_audio` in `process_link.py` for a cloud STT API - not shipped as a preset, but that is the natural seam if you want zero local ML. | Advanced self-hosting or fork. |
+## Choose a model
 
-OpenRouter billing and model availability are defined by their service. Local tools need Python, ffmpeg, and (for OCR) Tesseract on your PATH or via `OCR_TESSERACT_CMD`.
+| Choice | Set in `.env` | What you pay | Who sees the text |
+| --- | --- | --- | --- |
+| Free models on OpenRouter | `OPENROUTER_API_KEY`, and `OPENROUTER_MODEL=openrouter/free`, the default | Nothing, within OpenRouter's limits for free models | OpenRouter and the provider it picks |
+| A model of your choice on OpenRouter | `OPENROUTER_API_KEY`, and its id in `OPENROUTER_MODEL` | That model's price for each token | OpenRouter and the model's provider |
+| Ollama | `OPENROUTER_API_KEY` empty, and `OLLAMA_MODEL` | Nothing, but the model needs memory and time on your computer | Ollama, on your computer |
 
-## Keyframes and OCR (limits and improvements)
+`openrouter/free` is a good start, because you can see complete notes before you decide to pay. If the summaries are vague, or many notes have `tag_review: True`, choose a stronger model before you change other settings: tags, summary, check and title all come from it.
 
-**What NORA does today:** `ffmpeg` grabs still frames; **[Tesseract](https://github.com/tesseract-ocr/tesseract)** runs **classic OCR** on each JPEG. Only the **extracted text** (plus timestamps) is pasted into the LLM prompts for classify / entities / summary. The model does **not** see the raw images as a vision model would. Frames you keep are still saved under `Assets/Instagram/...` for **## Visual Highlights** in the note, but that is for *you* in Obsidian - not pixel-level understanding inside the pipeline.
+NORA never switches between the two by itself. While a key is set it uses OpenRouter, even if OpenRouter fails and Ollama is running. A failed request for the summary stops the save, while some others can fail and you still get a note. [How it works](how-it-works.md#7-write-the-summary) says which.
 
-**Why it often looks weak:** stylized fonts, tiny UI text, motion blur, busy layouts, memes, and non-English (without extra Tesseract language packs) produce empty or garbage OCR - so “visual context” in prompts is thin even when the reel is very visual.
+## Calls for each save
 
-**Improve without changing code**
+| What | Calls to the model |
+| --- | --- |
+| A save with the default settings, when the summary lists key ideas and no call has to be repeated | 5 |
+| `PIPELINE_MODE=basic` | 1 in place of the 5 |
+| `VISION_CONTEXT_ENABLED=true` with an OpenRouter key, also in `basic` mode | 1 more, with up to three pictures |
+| `TITLE_STYLE` other than `clean` | 1 fewer |
+| `REWRITE_CONTRADICTED_CLAIMS=true`, when a claim is contradicted | 2 more |
+| Calls that fail, or answers that are not valid JSON | Up to 5 more |
+| A link that is already saved | 0 |
+| A reel without usable speech | 0, or the 1 with pictures if `VISION_CONTEXT_ENABLED` is on |
 
-- Tune sampling: `FRAME_SAMPLING_MODE=scene`, more `MAX_KEYFRAMES_ANALYZED`, tighter or looser `FRAME_INTERVAL_SECONDS` (interval mode) - see [configuration.md](configuration.md).
-- Install a solid Tesseract build and add languages if you need them; set `OCR_TESSERACT_CMD` if it is not on PATH.
-- Use a **stronger text LLM** (`OPENROUTER_MODEL` on a paid or larger model, or a capable local Ollama model): it cannot fix OCR errors, but it can sometimes reason better from sparse on-screen hints.
-- Turn on **`CONSISTENCY_CHECK_ENABLED`** (and related knobs) so weak OCR + transcript mismatches are flagged rather than silently invented.
+The call with pictures goes out before NORA transcribes the speech, so you can pay for it and get no note. It uses the model in `OPENROUTER_VISION_MODEL` if you set one, so check the price of that model too.
 
-**Improve with money or GPU (needs more than env vars)**
+Four of the five calls contain the transcript, and each may include up to about 18,000 characters of it. From a longer transcript, NORA sends the first 15,000 characters and the last 2,500. The note always keeps the full text.
 
-- **True video understanding** (model looks at pixels) is behind **`VISION_CONTEXT_ENABLED`** (default off). When enabled, selected frames are sent to `OPENROUTER_VISION_MODEL` via OpenRouter. The off path stays OCR-text-only.
-- **Better OCR** (cloud OCR, custom layout models, etc.) would also be a **code change**: replace or augment `_ocr_image_text` / `analyze_frames_with_ocr` rather than only tuning Tesseract.
+A `/saveall` that writes 50 notes makes about 250 calls, and more when some have to be repeated. `max_new_links` limits the notes and not the calls, because a reel that fails can have used some too.
 
-If on-screen content is critical for your vault, treat transcript + caption as primary and use OCR-backed notes as a **bonus** until you invest in a vision-capable path.
+OpenRouter limits how many requests to free models it accepts, and its [limits page](https://openrouter.ai/docs/api-reference/limits) has the current numbers. If a save fails with `OpenRouter error 429`, read the text after the number, because the model's provider can also be the one that is busy. Wait or choose another model, and then run `/saveall` again to retry the reels that were not saved.
+
+## What leaves your computer
+
+| Goes to | What | When |
+| --- | --- | --- |
+| Instagram | A request for the reel's length and caption, with your login cookies if you set them | Every `/save`, even for a link that you saved before, and every new link in a `/saveall` |
+| Instagram | The download of the reel, with the same cookies | Every new save |
+| Discord | Your commands and NORA's replies. A reply can contain the full path of a note on your computer, or the text of an error. | Every command |
+| OpenRouter | The transcript, the caption, the text on screen, and the summary for checking and naming | Every new save while `OPENROUTER_API_KEY` is set |
+| OpenRouter | Up to three frames as pictures | With `VISION_CONTEXT_ENABLED=true` and a key, even if the save then stops |
+| Hugging Face | A request for the Whisper speech model | The first time NORA transcribes. Later it uses the copy on your computer, but may contact Hugging Face to look for that copy's version. |
+
+The audio, the video and your existing notes stay on your computer. NORA does not add the link of the reel or your Discord name to what it sends to the model. The caption, the transcript and the on-screen text go out as they are, though, with any names, account names or links in them. The code has no analytics and reports nothing to the author.
+
+Some providers of free models may keep or train on what they receive. You decide in your [OpenRouter privacy settings](https://openrouter.ai/settings/privacy) whether your requests may go to them.
+
+With Ollama, NORA sends the same text to the Ollama server on this computer. Instagram and Discord still receive what the table shows.
+
+### Your Discord messages
+
+NORA asks Discord for the content of messages as soon as it connects, because `/saveall` needs it. While the bot runs, Discord therefore also sends it the new messages in the channels that it can see. NORA has no code that uses or saves those. When someone runs `/saveall`, NORA reads the older messages of that one channel and takes only the Instagram links out of them. If the bot should not see a channel, take away its **View Channels** permission there.
+
+## What stays on disk
+
+| File or folder | What it holds | Can you delete it? |
+| --- | --- | --- |
+| `.env` | Your token, your key and your settings | No, NORA needs it |
+| `processed.json` | The links you saved and the paths of their notes | Yes, but every link then counts as new |
+| `eta-history.json` | How long the steps of earlier saves took | Yes |
+| `temp/` | What a failed or stopped save had made by then, such as the video, the audio and the frames | Yes, when no save is running |
+| `vocabulary.json` | Your own tag list, if you made one | Yes, NORA then uses the list it came with |
+
+Git ignores all of them. Notes contain the full transcript and frames of other people's reels, so think about their rights before you publish a vault.
+
+## Limits
+
+- **Only Instagram, and only video in which Whisper finds words.** NORA refuses other links. A reel without a sound track, or for which Whisper returns no text, fails even if its caption is good.
+- **Other alphabets can be stopped.** Whisper understands other scripts, but the transcript check counts only words made of the letters a to z and digits, so NORA can stop at a reel in Japanese or Arabic. With **Try anyway** it still becomes a note.
+- **On-screen text only in English.** Tesseract always runs with its English data. Decorative fonts, small text and fast cuts often come out as nonsense or as nothing.
+- **No understanding of the picture.** Unless `VISION_CONTEXT_ENABLED` is on, the model never learns what a reel shows, only what is said and written in it.
+- **The check has limits too.** `## Verification` is the opinion of the same model that wrote the summary, and it looks at the key ideas only, 12 at most.
+- **Slow saves lose their reply.** Discord accepts updates to a reply for 15 minutes. A longer save goes on and can succeed or fail, but only the terminal tells you. [A save seems stuck](troubleshooting.md#a-save-seems-stuck) shows what to look for.
+- **No sync and no hosting.** NORA writes to one folder on one computer.
