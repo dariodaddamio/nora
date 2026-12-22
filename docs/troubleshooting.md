@@ -2,98 +2,116 @@
 
 Back to main [README](../README.md)
 
-## Commands do not appear
+This page goes from what you see to its cause and fix, in the order in which you would meet the problems. After it you can tell a wrong setting from a reel that NORA cannot use.
 
-- Ensure OAuth2 scope `applications.commands` was used when inviting the bot.
-- Wait ~30–60 seconds after `bot.py` startup for global command sync.
+The terminal that runs `bot.py` shows which step went wrong. Downloads, `ffmpeg` and calls to the model print `START` and then `DONE` or `FAIL`, so look for the first `FAIL`. After any change to `.env`, restart the bot.
 
-## Multiple people, one server
+## The bot does not start
 
-- **Where files go:** only on the computer running `bot.py`; see [setup.md - Shared servers](setup.md#shared-servers-where-notes-live).
-- **`/save`:** at most `SAVE_MAX_CONCURRENT` jobs at once (default `2`). Extra `/save` calls wait for a free slot.
-- **`/saveall`:** only one `/saveall` job per server at a time; a second attempt gets a “already running” message until it finishes. Each link also takes a `/save` slot.
+| The terminal shows | Cause | Fix |
+| --- | --- | --- |
+| `KeyError: 'DISCORD_TOKEN'` | There is no token. | Put it in `.env`, in the same folder as `bot.py`. |
+| `LoginFailure: Improper token has been passed.` | The token is wrong, or still the example from `.env.example`. | Use **Reset Token** on the **Bot** page and copy the new token into `.env`. |
+| `PrivilegedIntentsRequired` | **Message Content Intent** is off. | Turn it on, on the **Bot** page of the [Discord Developer Portal](https://discord.com/developers/applications). |
+| `No matching distribution found for av==18.0.0`, during the install | Python is older than 3.11. | Make the virtual environment again with Python 3.11 or newer. |
+| `ModuleNotFoundError` | The virtual environment is not active. | Activate it as in [Setup](setup.md#install). |
 
-## Failed to process link
+## The commands do not appear
 
-- Verify `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`, or Ollama running with `OLLAMA_MODEL`.
-- Run `ffmpeg -version` and `python -m yt_dlp --version` in the **same** venv as the bot.
-- If the log shows **`FAIL ... executable not found: 'ffmpeg'`** (or `'ffprobe'`): the process running `bot.py` does **not** see FFmpeg on `PATH`. Either fully **restart your editor or terminal** (or refresh `PATH` in that terminal) and confirm `ffmpeg -version`, or set **`FFMPEG_PATH`** and **`FFPROBE_PATH`** in `.env` to the full paths to `ffmpeg.exe` and `ffprobe.exe` (same `bin` folder), then restart the bot.
+Check that the terminal printed `Slash commands synced.` If it did, try reloading Discord. If they are still missing, check that you invited the bot with the scope `applications.commands`, and invite it again with [both scopes](setup.md#create-the-discord-bot) if you did not.
 
-## Instagram download issues
+## A save fails
 
-Discord failures now name the fix instead of showing only a yt-dlp command dump.
+Discord shows `Failed to process link:` and one of these messages.
 
-- Update `yt-dlp` (`pip install -U yt-dlp`).
-- Set `YTDLP_COOKIES_FROM_BROWSER` or `YTDLP_COOKIES_FILE` if Instagram blocks anonymous access. The same cookie options are used for the metadata probe and the real download.
-- **Windows + Edge/Chrome - “Could not copy Chrome cookie database” / `Permission denied` on `...\Network\Cookies`:** the browser holds that file open. **Fully quit Edge** (all windows), then in **Task Manager** end any remaining **Microsoft Edge** / **msedge.exe** processes, and run `/save` again. If it still fails, use **`YTDLP_COOKIES_FILE`** with a Netscape-format cookies export instead of `--cookies-from-browser` (see [yt-dlp FAQ - cookies](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp)).
-- **Windows + Chrome - “Failed to decrypt with DPAPI”** (after the cookie file copies successfully): newer Chrome uses encryption that `yt-dlp` often cannot unwrap on Windows ([yt-dlp#10927](https://github.com/yt-dlp/yt-dlp/issues/10927)). **Recommended:** stop using `YTDLP_COOKIES_FROM_BROWSER=chrome` and set **`YTDLP_COOKIES_FILE`** to a Netscape export (e.g. [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/cclelndahbckbenkjhflpdbgdldlbecc) while logged into Instagram). **Alternatives:** use **`YTDLP_COOKIES_FROM_BROWSER=firefox`** if you log into Instagram in Firefox, or try **`edge`** with the browser fully quit (behavior varies by version).
+| Message | Cause and fix |
+| --- | --- |
+| `Set OBSIDIAN_VAULT_PATH to an existing Obsidian vault folder to save notes.` | The setting is empty. Put the full path of your vault in `.env`. |
+| `OBSIDIAN_VAULT_PATH folder does not exist` | The path is wrong, or still the example from `.env.example`. The message shows the path that NORA looked for. |
+| `OBSIDIAN_VAULT_PATH points inside the NORA repo` | Choose a vault outside the `nora` folder. |
+| `Instagram blocked the download (login/session).` | See [Instagram refuses the download](#instagram-refuses-the-download). |
+| `ffmpeg was not found on PATH for the bot process.` | Install ffmpeg and open a new terminal. If `ffmpeg -version` works but NORA still does not find it, set `FFMPEG_PATH` and `FFPROBE_PATH` to the full paths. |
+| `Download or media step failed.` | Read the end of the message and the terminal. `Output file does not contain any stream` means that the reel has no sound, and NORA cannot use it. |
+| `Transcript was empty.` | Whisper found no words, as in a reel with only music. NORA cannot use it. |
+| A message with `localhost` and `11434` | NORA is using Ollama, and Ollama is not running. Start it, or set `OPENROUTER_API_KEY`. |
+| `Ollama error` with a number | Ollama is running but refused the request. Check with `ollama list` that the model in `OLLAMA_MODEL` is installed. |
+| `OpenRouter error 401` | OpenRouter does not accept the key. Copy it again from its [Keys page](https://openrouter.ai/keys). |
+| `OpenRouter error 429` | You reached a [limit for free models](stack-and-costs.md#calls-for-each-save). Wait, or choose a paid model. |
+| `VOCABULARY_PATH does not exist` | Correct the path, or leave it empty to use the tag list that comes with NORA. |
 
-## Notes not appearing in the vault
+`No transcript detected` with a **Try anyway** button is not a failure. NORA found the speech too weak and [asks you what to do](how-it-works.md#when-nora-stops-and-asks).
 
-- `OBSIDIAN_VAULT_PATH` must point to the vault **root**, not `.obsidian`.
-- Check `processed.json` for stale `url -> path` entries if you moved the vault.
-- Restart the bot after changing `.env`.
+## Instagram refuses the download
 
-## Graph notes look too sparse
+First update `yt-dlp`, the program that NORA downloads with, in the active virtual environment:
 
-- Lower `GRAPH_MIN_ENTITY_CONFIDENCE` (e.g. `0.55` → `0.40`).
-- Raise `MAX_TOPICS_PER_VIDEO`.
+```bash
+pip install -U yt-dlp
+```
 
-## Visual highlights missing
+If that does not help, the reel may need a login. NORA can use yours in two ways:
 
-- `tesseract --version` or set `OCR_TESSERACT_CMD`.
-- `VISUAL_CONTEXT_ENABLED=true`
-- Increase `MAX_KEYFRAMES_ANALYZED`; ensure `MAX_IMAGES_PER_NOTE` ≥ 1.
+- **From a browser:** log in to Instagram in Firefox and set `YTDLP_COOKIES_FROM_BROWSER=firefox`.
+- **From a file:** export your Instagram cookies in Netscape format and set `YTDLP_COOKIES_FILE` to the file. The [yt-dlp FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp) shows how. Never commit or share this file.
 
-## Temp folder still exists after success
+NORA also shows the login message for some other errors that mention Instagram, such as a network that blocks the site. If cookies do not help, read the `stderr tail` in the terminal.
 
-- Other jobs may still use `temp/`; root is only removed when empty.
-- Set `KEEP_TEMP=false` if you expect cleanup (default in `.env.example`).
+Two messages are about browser cookies on Windows:
 
-## `/saveall` shows Discord webhook/token errors (401 / 50027)
+| Message | Fix |
+| --- | --- |
+| `Could not read the browser cookie database.` | Quit the browser completely, end `msedge.exe` or `chrome.exe` in Task Manager if it is still there, and save again. |
+| `Instagram cookies could not be decrypted (Chrome DPAPI).` | `yt-dlp` could not decrypt Chrome's cookies. Remove `YTDLP_COOKIES_FROM_BROWSER=chrome` and set `YTDLP_COOKIES_FILE` instead. |
 
-- Pipeline success is independent from Discord follow-up delivery: if logs show `[PIPELINE] ... RUN done ... status=success`, note writes + `processed.json` updates already happened for those URLs.
-- `/saveall` now defaults to editing the deferred interaction message (`SAVEALL_EDIT_ORIGINAL_PROGRESS=true`) to avoid follow-up message budget exhaustion.
-- If interaction delivery still fails (token expiry/Discord API issues), `/saveall` logs a structured `[SAVEALL] SUMMARY` block with counts and latest note path.
-- Optional fallback: set `SAVEALL_FALLBACK_CHANNEL_MESSAGE=true` to post the final summary directly in the channel when interaction delivery fails.
-- Discord delivery failures do **not** by themselves explain leftover `temp/`; check `KEEP_TEMP`, `KEEP_TEMP_ON_FAILURE`, and whether any run actually failed.
+## A save seems stuck
 
-## Summaries miss on-screen content
+The numbers in the Discord message move only when a step finishes. Transcription can take minutes on a slow computer, and the first save also downloads the speech model. `still working (past estimate)` means that the estimate was too low, and nothing else.
 
-- Expectations: OCR + text LLM is **not** a vision model. Read [stack-and-costs.md](stack-and-costs.md#keyframes-and-ocr-limits-and-improvements).
-- Enable the visual path and try `FRAME_SAMPLING_MODE=scene` or higher `MAX_KEYFRAMES_ANALYZED`; check Tesseract and languages.
-- For real pixel-level understanding set **`VISION_CONTEXT_ENABLED=true`** (OpenRouter vision model; off by default and the free OCR path stays unchanged).
+If you see only Discord's "thinking" state, two other saves are running and yours is waiting. A model that does not answer is given up after two minutes on OpenRouter and ten minutes on Ollama.
 
-## Weak or hallucinated claims
+If there was no result after 15 minutes, look in the `Instagram Notes` folder. Discord no longer accepts updates to the reply by then, but NORA finishes the note.
 
-- `CONSISTENCY_CHECK_ENABLED=true` (default). Weak OCR/transcript pairs still run the check even if you turn the flag off.
-- Tune `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE` (higher = stricter).
-- `REWRITE_CONTRADICTED_CLAIMS=true` to auto-fix contradictions.
-- Inspect `verification_*` frontmatter fields.
+## The note is not in the vault
 
-## Filename still has date prefix or wrong style
+The reply contains the full path, so compare it with the vault that is open in Obsidian. `OBSIDIAN_VAULT_PATH` has to be the vault folder and not a folder inside it. Notes are always on the computer that runs the bot, not on that of the person who typed the command.
 
-- Date prefix: set `ALLOW_FILENAME_DATE_PREFIX=false`.
-- Readable vs slug stems: `NOTE_FILENAME_STYLE=human` or `slug`.
-- How the **title text** is chosen: see `TITLE_STYLE` in [configuration.md](configuration.md#discrete-string-options) (`clean` uses an extra LLM call; other modes do not).
+If you deleted a note and want it back, use `/save`. `/saveall` skips every link in `processed.json`, even if its note is gone.
 
-## Quality tuning playbook
+## A reel was saved twice
 
-**Recommended baseline**
+There are three ways this can happen:
 
-- `CONSISTENCY_CHECK_ENABLED=true`
-- `REWRITE_CONTRADICTED_CLAIMS=true`
-- `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE=0.25`
-- `VISUAL_CONTEXT_ENABLED=true`
+- The links differ, for example in the part after `?`. NORA treats them as two reels.
+- You started the bot from another folder, so it used another `processed.json`.
+- Two saves ran at the same time. Each one writes the whole list when it finishes, so the later one can remove the entry of the earlier one. Set `SAVE_MAX_CONCURRENT=1` to rule this out.
 
-**If notes are too cautious**
+## `/saveall` misses links
 
-- Lower `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE` (e.g. `0.20`).
+| What you notice | Cause |
+| --- | --- |
+| Only old links are saved | `/saveall` starts at the oldest message. Set `oldest_first` to `False`, or raise `max_messages`. |
+| Links posted by another bot are ignored | NORA skips messages from bots. |
+| The skipped count is higher than expected | It includes reels that failed the transcript check. Use `/save` on them to get **Try anyway**. |
+| The final count never appears, and the terminal shows `401` or `50027` | The run took longer than the 15 minutes that Discord allows. The notes are saved, and the count is in the terminal under `[SAVEALL] SUMMARY`. Set `SAVEALL_FALLBACK_CHANNEL_MESSAGE=true` to get it in the channel. |
 
-**If notes still hallucinate**
+## The note is poor
 
-- Raise `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE` (e.g. `0.35`–`0.45`).
-- Increase `MAX_KEYFRAMES_ANALYZED`.
-- Keep `REWRITE_CONTRADICTED_CLAIMS=true`.
+| What is wrong | What to change |
+| --- | --- |
+| The summary misses what was on screen | Look for `OCR` lines under `## Visual Highlights`. If there are none, check that `tesseract --version` works, or set `OCR_TESSERACT_CMD`. If the text is nonsense, set `VISION_CONTEXT_ENABLED=true` with a model on OpenRouter that accepts images. |
+| There is no `## Visual Highlights` | `VISUAL_CONTEXT_ENABLED` is off, `PIPELINE_MODE` is not `graph`, or taking the frames failed. |
+| The summary claims things that were not said | Set `REWRITE_CONTRADICTED_CLAIMS=true`, raise `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE` to `0.35`, or use a stronger model. |
+| The summary is too careful | Lower `MIN_ALIGNMENT_SCORE_FOR_STRICT_MODE` to `0.15`. |
+| Many notes have `tag_review: True` | Add [terms or aliases](vault-output.md#change-the-vocabulary) for the subjects you save, or use a stronger model. |
+| Few entities are listed | Lower `GRAPH_MIN_ENTITY_CONFIDENCE` to `0.40`. |
+| NORA stops at reels that are fine | Lower `TRANSCRIPT_CAPTION_MIN_OVERLAP` if the reason is the caption, or `TRANSCRIPT_MIN_WORDS` if the reels are short. |
 
-See [configuration.md](configuration.md) for all variables.
+A saved reel is not processed again when you change a setting. To make a new version, delete the note and run `/save` with the same link.
+
+## The `temp` folder keeps growing
+
+NORA keeps the video, audio and frames of each save that failed or was stopped. Delete the folder while no save is running, or set `KEEP_TEMP_ON_FAILURE=false`. If successful saves stay there too, `KEEP_TEMP` is on.
+
+## Still stuck?
+
+Open an [issue](https://github.com/dariodaddamio/nora/issues) with the lines from the first `START` to `RUN done`. Remove your token, your key and private paths first.

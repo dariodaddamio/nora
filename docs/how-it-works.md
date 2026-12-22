@@ -2,35 +2,116 @@
 
 Back to main [README](../README.md) · [All docs](README.md)
 
-NORA is a local pipeline: Discord triggers a download of the reel, optional **keyframes + Tesseract OCR** (OCR text goes into the prompts; with `VISION_CONTEXT_ENABLED=true` and an OpenRouter key, selected frames also go to `OPENROUTER_VISION_MODEL`, or `OPENROUTER_MODEL` when that is unset), local transcription, quality gates, then text LLM steps that classify and summarize into markdown your Obsidian vault can link together.
+This page follows one reel from `/save` to the finished note. After it you can tell which step a save is in, what each step sends to the model, and why NORA sometimes stops and asks you.
 
-## System context
-
-```mermaid
-flowchart LR
-  discord[Discord_slash_commands] --> bot[bot_py]
-  bot --> ytdlp[yt_dlp_download]
-  bot --> ffmpeg[ffmpeg_audio_frames]
-  bot --> whisper[faster_whisper]
-  bot --> ocr[tesseract_OCR_optional]
-  bot --> llm[OpenRouter_or_Ollama]
-  bot --> vault[Obsidian_vault_markdown]
-```
-
-## Pipeline and gates
+| Step | What does it | If it fails |
+| --- | --- | --- |
+| 1. Check the vault and the link | NORA | The save stops before any download. |
+| 2. Download the reel | `yt-dlp` | The save stops. |
+| 3. Take the audio, and the frames | `ffmpeg` | Without audio the save stops. Without frames it goes on. |
+| 4. Read the text on screen | Tesseract | The save goes on without on-screen text. |
+| 5. Transcribe the speech | Whisper, on your computer | The save stops if there are no words at all. |
+| 6. Check the transcript | NORA | NORA stops and shows **Try anyway**. |
+| 7. Tag, summarize, verify and name the note | OpenRouter or Ollama | It depends on the call, see [below](#7-write-the-summary). |
+| 8. Write the files | NORA | The save stops. |
 
 ```mermaid
 flowchart TD
-  A[Download_video] --> B[Keyframes_OCR_optional]
-  B --> C[Extract_audio]
-  C --> D[Transcribe_local_Whisper]
-  D --> E{Transcript_and_caption_gates}
-  E -->|ok_or_caption_primary| F[LLM_classify_entities_summary_title]
-  F --> G[Optional_verify_and_rewrite]
-  G --> H[Write_graph_notes_and_assets]
-  E -->|blocked| I[Discord_Try_anyway]
+  A["/save or /saveall"] --> B{Saved before?}
+  B -->|yes| C[Return the existing note]
+  B -->|no| D[yt-dlp downloads the reel]
+  D --> E[ffmpeg extracts audio]
+  D --> F[ffmpeg takes frames, Tesseract reads them]
+  E --> G[Whisper transcribes the speech]
+  F --> G
+  G --> H{Is the transcript usable?}
+  H -->|yes, or the caption is| I[The model tags, summarizes, verifies and names]
+  H -->|no| J[Try anyway button]
+  J -->|you press it| D
+  I --> K[Note and frames in the vault]
 ```
 
-For stage-by-stage detail, LLM labels, repair paths, and temp/idempotency behavior, see [architecture.md](architecture.md).
+## The steps
 
-The diagram merges graph LLM steps into one node; the **`title`** completion runs **only** when `TITLE_STYLE=clean` (see [configuration.md](configuration.md#discrete-string-options)).
+### 1. Check the vault and the link
+
+Before it downloads anything, NORA makes sure that `OBSIDIAN_VAULT_PATH` is a folder that exists outside the `nora` folder. Without that check a wrong path would show only after minutes of work. Then it looks for the link in `processed.json`, its list of saved links. If the link is there and the note still exists, NORA returns that note and does nothing else.
+
+If you moved the vault, the path in the list is out of date. NORA then looks for the same file name in the `Instagram Notes` folder of the current vault, and corrects the list when it finds the file. If you deleted the note, `/save` makes a new one. `/saveall` does not, because it skips every link in the list without looking for the file.
+
+### 2. Download the reel
+
+NORA calls `yt-dlp` twice. The first call only reads the length and the caption, and Discord shows the estimate that comes from it. The second downloads the video into a folder of its own under `temp/`. Both use your Instagram cookies if you set them, because Instagram shows some reels only to a logged-in account.
+
+If the first call fails, the estimate shows a video length of `0s` and NORA has no caption to work with, but it still tries the download. If the download fails, the save stops, and the message tells you what to set.
+
+### 3. Take the audio and the frames
+
+`ffmpeg` writes the sound as a mono file at 16 kHz while it also takes still frames from the video. NORA keeps at most 12 frames, spread over the whole reel, so that the last seconds count as much as the first ones. A reel without an audio track stops here.
+
+### 4. Read the text on screen
+
+Tesseract reads each frame, in English. NORA gives the model up to 240 characters for each frame, together with the second where it appeared. For the note, it picks up to three frames with the most distinct words, and keeps them apart in time so that you do not get the same shot three times.
+
+The model gets the words, not the pictures. If you set `VISION_CONTEXT_ENABLED=true` and use OpenRouter, NORA also sends the chosen frames to a model that can see them, and adds its description to the on-screen text.
+
+### 5. Transcribe the speech
+
+The Whisper model `base` runs on your processor and turns the audio into text, in the language that it hears. The audio itself never leaves your computer. This is often the longest step, and the numbers in Discord stand still until it ends.
+
+If Whisper finds no words, as in a reel with only music, the save fails with `Transcript was empty.` There is no **Try anyway** button in this case.
+
+### 6. Check the transcript
+
+A summary of a bad transcript looks as convincing as a summary of a good one, so NORA checks the text before the model sees it. It asks two questions:
+
+1. **Is there enough speech?** The transcript needs at least 20 words and 12 different words, and letters have to make up at least 55% of its characters. It also fails when more than 65% of its words are repeats, or when it contains at least two signs of music or filler, such as "music" and "la la".
+2. **Does it match the caption?** At least 8% of the caption's keywords have to appear in the transcript. A lower share can mean that Whisper heard the lyrics of a song and not the person in the reel.
+
+A weak transcript can still become a note if the caption has six words or more. NORA then tells the model to use the caption as the main source, and the note says so under `## Context Source`. In every other case, a failed check stops the save.
+
+With `VISION_CONTEXT_ENABLED=true`, a description of the frames that matches the caption also settles the second question.
+
+### 7. Write the summary
+
+With the default settings NORA makes five calls to the model, one after another, because each one uses the result of the one before:
+
+| Call | What it returns | If the answer is unusable |
+| --- | --- | --- |
+| `classify` | Tags from the [vocabulary](vault-output.md#tags), each with a confidence, and short subtopics | NORA asks again and then asks for a repair. If that fails too, the note is saved without a domain or topic and marked for review. |
+| `entities` | The people, tools, brands and ideas that are named | The same two retries, and then a note without entities |
+| `summary` | The text of the note | The save stops if the call fails. |
+| `verify` | For each key idea, whether the transcript and the on-screen text support it | One repair, and then every key idea counts as uncertain |
+| `title` | A title of two to eight words | NORA builds a title from the first specific subtopic. |
+
+If the model cannot be reached at all, for example because Ollama is not running or OpenRouter refuses the key, the save stops at the first call.
+
+`verify` compares the summary with its sources, so it can catch a claim that the reel never made. It cannot tell you whether the reel is right. By default NORA only counts contradicted claims. With `REWRITE_CONTRADICTED_CLAIMS=true` it has the summary rewritten and checks it again.
+
+NORA also measures how many of the words on screen are spoken too. Below 0.25, which includes every reel without readable text, it tells the model to stay close to the transcript and to mark what is uncertain.
+
+### 8. Write the files
+
+NORA copies the chosen frames into the vault, writes the note, and adds the link to `processed.json`. It then deletes the working folder under `temp/`. After a save that failed or was stopped, it keeps that folder, including the video, so that you can look for the cause. Set `KEEP_TEMP_ON_FAILURE=false` if you do not want that.
+
+## When NORA stops and asks
+
+If a check in step 6 fails, Discord shows `⚠️ NORA paused due to transcript quality gate.` and a message like this one:
+
+> No transcript detected (due to low word count (3<20), low lexical diversity (2<12)). Click **Try anyway** to force summarization.
+
+The message says "No transcript" even when there is one and only the caption does not match. The reasons in brackets tell you which check failed.
+
+**Try anyway** starts the save again from the download, without this check. The note then lists the reasons under `## Transcript Quality Warning` or `## Context Source`, so you can see later that it rests on weak material. Only the person who ran `/save` can use the button, and it works for five minutes. After that, run `/save` again.
+
+If you set `TRANSCRIPT_GATE_ALLOW_FORCE=false`, the button still appears, but a press ends in `Forced processing failed: No transcript detected`.
+
+## How long it takes
+
+NORA starts with a fixed estimate: 18 seconds plus 0.75 seconds for each second of video, so about 40 seconds for a reel of 30 seconds. It also records how long each step takes on your computer in `eta-history.json`. As soon as a step has three records, the estimate for that step is the time that three out of four earlier runs stayed under.
+
+When a save takes longer than the estimate, Discord shows `still working (past estimate)`. The message also shows `samples: 0` at all times, because one short step is never recorded. The estimate still uses the records of the others.
+
+Two saves run at the same time, and more wait for their turn. A `/saveall` uses one of those two places for each link. You can change the number with [`SAVE_MAX_CONCURRENT`](configuration.md#the-save-command).
+
+For the functions behind each step, read [Architecture](architecture.md).
