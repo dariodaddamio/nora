@@ -16,7 +16,7 @@ You type `/save` in Discord with the link of an Instagram reel. The bot, which r
 - A starter that doubles within six hours is ready to bake with.
 ```
 
-Below that come the takeaways, up to three frames from the reel, a count of the claims that the transcript supports, the link, and the whole transcript. [Vault output](vault-output.md) shows the complete file.
+Below that come the takeaways, up to three frames from the reel, a count of the claims that the transcript or the on-screen text supports, the link, and the whole transcript. [Vault output](vault-output.md) shows the complete file.
 
 ## Read in this order
 
@@ -26,7 +26,7 @@ Below that come the takeaways, up to three frames from the reel, a count of the 
 | [How it works](how-it-works.md) | Tell which step a save is in, and why NORA sometimes stops and asks |
 | [Vault output](vault-output.md) | Find, search and safely edit what NORA writes, and change the tag list |
 | [Configuration](configuration.md) | Look up any setting, its default, and what changing it does |
-| [Models, costs and privacy](stack-and-costs.md) | Choose a model, and know what a save costs and what leaves your computer |
+| [Stack and costs](stack-and-costs.md) | Choose a model, and know what a save costs and what leaves your computer |
 | [Troubleshooting](troubleshooting.md) | Go from an error in Discord to its fix |
 
 If you want to change the code, read [Architecture](architecture.md) and then [Extending](extending.md).

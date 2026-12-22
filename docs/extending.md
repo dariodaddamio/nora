@@ -2,7 +2,7 @@
 
 Back to main [README](../README.md) · [All docs](README.md)
 
-This page shows where to change NORA's code for the most likely wishes. After it you know which function to open and how to try your change. Read [Architecture](architecture.md) first for how the parts fit together.
+Read [Architecture](architecture.md) first for how the parts of NORA fit together. The table below names the function to open for the changes you are most likely to want.
 
 Many wishes need no code. Other tags belong in [`vocabulary.json`](vault-output.md#change-the-vocabulary), and strictness, titles and frames have [settings](configuration.md).
 
@@ -21,7 +21,7 @@ Many wishes need no code. Other tags belong in [`vocabulary.json`](vault-output.
 
 ## Try a change
 
-The repository has no automated tests. For tags, you can work without Discord and without a model:
+The repository has no automated tests. For tags, you can work without Discord, without a model and without installed packages. If your system has no `python` command, write `python3`:
 
 ```bash
 python nora_tags.py check
@@ -31,4 +31,4 @@ echo '{"proposals":[{"tag":"topic/recipes","confidence":0.9}],"url":"https://www
 
 `check` validates the vocabulary, `prompt` prints the tag list as the model sees it, and `assign` shows which tags a proposal leads to. The last command returns `topic/cooking`, its domain `domain/lifestyle`, `medium/reel` and `source/instagram`.
 
-For everything else, run the bot with a test vault and save a real reel. `KEEP_TEMP=true` keeps the frames and the audio, so you can see what the model had to work with. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how to send your change.
+For everything else, [start the bot](setup.md#start-the-bot) with a test vault and save a real reel. `KEEP_TEMP=true` keeps the frames and the audio, so you can see what the model had to work with. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how to send your change.

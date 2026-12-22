@@ -2,7 +2,7 @@
 
 Back to main [README](../README.md) · [How it works](how-it-works.md)
 
-This page maps the steps in [How it works](how-it-works.md) to the code. After it you can find the function behind each step, read the log, and know which state is shared between saves.
+NORA is four Python files and a tag list. [How it works](how-it-works.md) describes the steps of a save, and the tables below name the function behind each one, the lines it prints, and the state that saves share.
 
 ## Files
 
@@ -18,16 +18,16 @@ This page maps the steps in [How it works](how-it-works.md) to the code. After i
 
 ## From step to function
 
-All of these are in `process_link.py`, and `process_instagram_link_detailed` calls them in this order.
+All of these are in `process_link.py`, and `process_instagram_link_detailed` calls them in this order. For `/save`, `bot.py` calls `estimate_processing_for_url` first. That runs `fetch_video_metadata`, so Instagram can be contacted before the vault and `processed.json` are checked.
 
 | Step | Function | Detail |
 | --- | --- | --- |
 | Check the vault | `resolve_output` | Raises `OutputConfigError` |
-| Read length and caption | `fetch_video_metadata` | `yt_dlp --dump-single-json --skip-download`. The result is kept for 90 seconds, so that the estimate and the run share one call. |
+| Read length and caption | `fetch_video_metadata` | `yt_dlp --dump-single-json --skip-download`. A successful result is kept for 90 seconds, so that the estimate and the run share one call. A failed one is not kept, so the run asks again, up to twice. |
 | Download | `download_instagram_video` | Runs `python -m yt_dlp` with the same Python as the bot |
 | Audio | `extract_audio` | Runs in a second thread next to the frames |
-| Frames and on-screen text | `extract_keyframes`, `analyze_frames_with_ocr`, `select_best_frames` | An error here empties the visual context, and the run goes on |
-| Pictures to a model, optional | `describe_frames_with_vision` | An error returns an empty text |
+| Frames and on-screen text | `extract_keyframes`, `analyze_frames_with_ocr`, `select_best_frames` | An error here empties the visual context, and the run goes on. `extract_keyframes` passes `-vsync`, which ffmpeg 9 no longer accepts. |
+| Pictures to a model, optional | `describe_frames_with_vision` | Runs in both modes. An error returns an empty text. |
 | Speech | `transcribe_audio` | `faster-whisper`, model `base`, on the processor with `int8`. It is loaded at the first use and then kept in memory. |
 | Transcript check | `decide_transcript_gate` | Returns `normal`, `caption_primary`, `forced` or `blocked`. `blocked` raises `LowTranscriptSignalError`, which `bot.py` turns into **Try anyway**. |
 | Calls to the model | `build_obsidian_payload` | The five calls, their retries, and the tags |
@@ -48,9 +48,9 @@ Every call goes through `_llm_chat_completion`. With a key it posts to OpenRoute
 | `classify:fallback`, `entities:fallback` | The first call failed or did not return JSON |
 | `repair:classification`, `repair:entities` | After each of those fallbacks |
 | `repair:verification` | `verify` did not return JSON |
-| `summary:basic` | The only call when `PIPELINE_MODE` is not `graph` |
+| `summary:basic` | When `PIPELINE_MODE` is not `graph`, in place of all the others except `vision` |
 
-`nora_tags.assign_tags` has the last word on tags. It drops each proposal that is not in the vocabulary or is below `accept_confidence`, adds the domain of the most certain topic if the model gave none, and sets the medium and the source without asking the model.
+`nora_tags.assign_tags` has the last word on tags. It drops each proposal that is not in the vocabulary or is below `accept_confidence`, adds the domain of the most certain topic if the model gave none, and sets the medium and the source without asking the model, if the vocabulary has them.
 
 ## The log
 

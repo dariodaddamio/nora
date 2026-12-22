@@ -2,7 +2,7 @@
 
 Back to main [README](../README.md)
 
-This page shows what NORA writes into your vault and how it chooses tags. After it you can search your notes by their fields, edit them without losing work, and change the tag list.
+NORA writes one Markdown file for each reel and adds a few frames from it. The file starts with a block of fields, called frontmatter, which you can search in Obsidian.
 
 ## Where the files go
 
@@ -11,7 +11,7 @@ This page shows what NORA writes into your vault and how it chooses tags. After 
 | `Instagram Notes/` | One Markdown note for each saved reel |
 | `Assets/Instagram/<date>-<title>/` | Up to three frames from that reel, as `frame-01.jpg` and so on |
 
-NORA creates both folders when it first needs them. It writes nothing else into the vault: no index, topic or person pages, and no links from one note to another. Notes that belong together share tags, and you can add your own links.
+NORA creates both folders when it first needs them. It writes nothing else into the vault: no index, topic or person pages, and it adds no links between notes. Notes that belong together share tags, and you can add your own links.
 
 ## A complete note
 
@@ -97,10 +97,10 @@ Today I will show you how I feed my sourdough starter. Keep fifty grams [...]
 
 The model writes the part from the first heading to `## Actionable Takeaways`, so its wording and sometimes its headings vary. NORA adds everything else:
 
-- `## Visual Highlights` appears when NORA could take frames. The `OCR` line is the text that Tesseract read, and it is missing when Tesseract read nothing.
-- `## Transcript Quality Warning` appears when the speech was thin and the note was written anyway.
-- `## Context Source` says whether the transcript or the caption was the main source.
-- `## Verification` counts the key ideas that the model checked against the transcript and on-screen text, and lists the uncertain ones. Three zeros mean that no key idea was checked, for example because you turned the check off.
+- `## Visual Highlights` appears when NORA could take frames. The time after `t=` is an estimate from the order of the frames. The `OCR` line is the text that Tesseract read in the frame, by optical character recognition, and it is missing when Tesseract read nothing.
+- `## Transcript Quality Warning` appears when the transcript itself was weak and the note was written anyway.
+- `## Context Source` is always there and says whether the transcript or the caption was the main source.
+- `## Verification` is always there too. It counts the key ideas that the model checked against the transcript and on-screen text, and lists the uncertain ones. Three zeros mean that no key idea was checked, for example because you turned the check off.
 - `## Transcript` holds the full text of the speech, so a search in Obsidian also finds words that the summary left out.
 
 ## The fields at the top
@@ -108,12 +108,12 @@ The model writes the part from the first heading to `## Actionable Takeaways`, s
 | Field | Meaning |
 | --- | --- |
 | `source_url`, `created_at` | The link you saved, and when NORA wrote the note |
-| `title_generated_by` | `llm` for a title from the model, `fallback` when that title was unusable, or the [`TITLE_STYLE`](configuration.md#titles-and-file-names) you chose |
+| `title_generated_by` | `llm` for a title from the model, `fallback` when NORA had to build one itself, or the [`TITLE_STYLE`](configuration.md#titles-and-file-names) you chose |
 | `alignment_score` | The share of the words on screen that are also spoken, from 0 to 1. It is `0.00` when no text was read. |
 | `verification_supported_count` and the two after it | The same counts as in `## Verification` |
-| `transcript_useful`, `transcript_quality_reasons` | Whether the speech passed the [check](how-it-works.md#6-check-the-transcript), and why not |
+| `transcript_useful`, `transcript_quality_reasons` | Whether there was enough usable speech for the [transcript check](how-it-works.md#6-check-the-transcript), and why not |
 | `caption_available`, `caption_primary_context` | Whether there was a caption, and whether it was the main source |
-| `transcript_caption_mismatch` and its reasons | Whether the speech and the caption share too few words |
+| `transcript_caption_mismatch` and its reasons | Whether the transcript and the caption share too few words |
 | `category` | The domain tag without its prefix |
 | `subtopics` | Up to six short phrases from the model |
 | `entities` | Up to 20 people, tools, brands or ideas with a confidence of at least 0.55 |
@@ -127,11 +127,16 @@ With `PIPELINE_MODE=basic` a note has no fields, tags or frames at all: only the
 
 The file name is the note's title without the characters that file systems refuse, for example `Sourdough Starter Feeding Schedule.md`. The heading inside the note comes from the summary, so the two can differ. If another reel already has that name, NORA adds ` (2)`, ` (3)` and so on.
 
-You can edit a note freely, because NORA does not touch a note again while its link is in `processed.json` and the file is there. Renaming or moving a note breaks that connection. The next `/save` of the same link then writes a new note, while `/saveall` still skips the link.
+You can edit a note, because NORA does not touch it while its link is in `processed.json` and the file is still where that list says. `/save` then returns the file as it is, and `/saveall` skips the link.
 
-The one case that overwrites a note is a repeated save of the same link, after its entry was lost from `processed.json`, that ends with the same title. Keep that file if you edit your notes.
+NORA makes the note again in two cases:
 
-The frames folder is named after the date and the title. Two reels that get the same title on the same day therefore share it, and the frames of the second replace those of the first in both notes.
+- **The link is not in `processed.json`.** You deleted that file, started NORA from another folder, or lost the entry when [two saves ran at once](troubleshooting.md#a-reel-was-saved-twice).
+- **You use `/save` and the file is gone from its place.** You renamed it, moved it, or deleted it. NORA still finds it if it has its old name in the `Instagram Notes` folder of the current vault.
+
+If the new note gets the same file name as one that you edited, **NORA writes over your edits**, because it recognizes its own note by the `source_url` field. With another title it becomes a second file, and yours stays. So keep `processed.json`, and keep a backup of the notes you edit.
+
+The frames folder is named after the date and the title. Two reels that get the same title on the same day therefore share it. The frames of the second replace those of the first that have the same number, so the first note can show pictures from the other reel.
 
 ## Tags
 
@@ -139,12 +144,14 @@ The model may use only the tags in a fixed list, the vocabulary. If it could inv
 
 | Facet | How many on a note | Who sets it |
 | --- | --- | --- |
-| `domain` | 1 | The model, or the parent of the most certain topic |
-| `topic` | Up to 4 | The model |
-| `tool` | Up to 3 | The model, or a tool or brand it found that is in the vocabulary |
-| `intent` | Up to 1 | The model: `how-to`, `reference`, `insight`, `inspiration` or `case-study` |
-| `medium` | 1 | NORA, always `medium/reel` |
-| `source` | 1 | NORA, always `source/instagram` |
+| `domain` | 0 or 1 | The model, or the parent of the most certain topic |
+| `topic` | 0 to 4 | The model |
+| `tool` | 0 to 3 | The model, or a tool or brand it found that is in the vocabulary |
+| `intent` | 0 or 1 | The model: `how-to`, `reference`, `insight`, `inspiration` or `case-study` |
+| `medium` | 1 | NORA, which sets `medium/reel` |
+| `source` | 1 | NORA, which sets `source/instagram` |
+
+These numbers are for the vocabulary that comes with NORA. In your own, the `rules` set the limits and the confidence, and NORA adds `medium/reel` and `source/instagram` only if they are among the terms.
 
 The model gives each tag a confidence from 0 to 1, and NORA applies the ones at 0.6 or higher. Weaker tags, and words that are not in the vocabulary, are left out of the note. If that leaves no domain or no topic, NORA sets `tag_review` to `True` and does not guess. Search your vault for that field now and then to find notes to tag by hand.
 
@@ -156,10 +163,16 @@ NORA starts with 10 domains, 32 topics and 8 tools, in [`vocabulary.example.json
 2. Edit the `terms`. A topic needs a `parent`, which is one of the domains. In `aliases`, list other words for the same thing: `recipes` is an alias of `cooking`, so both become `topic/cooking`. Upper and lower case, plurals, spaces and hyphens make no difference.
 3. To replace a term, keep it and add `"status": "retired"` and `"replaced_by": "topic/new-id"`. The old word then leads to the new tag.
 4. Raise `version`. Each note records it, so you can see which list tagged it.
-5. Check the file:
+5. Check the file, from the `nora` folder. On macOS or Linux:
 
    ```bash
-   python nora_tags.py check
+   .venv/bin/python nora_tags.py check
+   ```
+
+   On Windows:
+
+   ```powershell
+   .\.venv\Scripts\python.exe nora_tags.py check
    ```
 
    It prints the version and the number of active terms, such as `{"version": 1, "terms": 70}`. If something is wrong, such as a word that leads to two terms, it stops with a `VocabularyError` that names it.
